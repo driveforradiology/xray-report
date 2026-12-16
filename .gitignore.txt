@@ -1,0 +1,3 @@
+PacsReader/
+*.zip
+*預覽版.html

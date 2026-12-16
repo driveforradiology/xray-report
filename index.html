@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>X光報告輔助程式</title>
+<link rel="stylesheet" href="app/style.css">
+<script>
+  // 模板註冊用（請勿修改）
+  window.TEMPLATES = [];
+  function addTemplate(name, text) {
+    var s = document.currentScript;
+    window.TEMPLATES.push({ name: name, text: text, file: s ? (s.getAttribute('src') || '') : '' });
+  }
+</script>
+</head>
+<body>
+
+<header class="topbar">
+  <h1>X光報告輔助</h1>
+  <nav id="template-tabs" aria-label="部位"></nav>
+  <span class="version">v1.2</span>
+</header>
+
+<div id="banner" hidden></div>
+
+<main class="layout">
+  <!-- 左側：模板句子 -->
+  <section class="panel" id="sentence-panel">
+    <div class="panel-head">
+      <h2 id="template-title">句子</h2>
+      <button type="button" class="btn" id="btn-normal" title="勾選所有標記為 [正常] 的句子">套用正常</button>
+    </div>
+    <div id="sentence-list"></div>
+  </section>
+
+  <!-- 右側：報告 -->
+  <section class="panel" id="report-panel">
+    <div class="panel-head">
+      <h2>報告內容</h2>
+      <span class="hint">拖曳 ⠿ 或按 ↑↓ 調整順序</span>
+    </div>
+    <ol id="report-list"></ol>
+    <div class="custom-row">
+      <input type="text" id="custom-input" placeholder="自由輸入一句，按 Enter 加入">
+      <button type="button" class="btn" id="btn-add-custom">加入</button>
+    </div>
+    <div class="output-head">
+      <span>複製內容預覽（可以直接打字修改）</span>
+      <span class="hint" id="width-note"></span>
+    </div>
+    <textarea id="output-preview" spellcheck="false" wrap="off" autocomplete="off"></textarea>
+    <div id="edit-note" hidden>
+      <span>已手動修改：左側的勾選和選項不會再更新這裡。</span>
+      <button type="button" class="btn" id="btn-regen">放棄修改，重新產生</button>
+    </div>
+    <div class="actions">
+      <span class="status" id="status"></span>
+      <button type="button" class="btn danger" id="btn-clear" title="也可以按滑鼠中鍵">清除報告 <kbd>Ctrl+B</kbd></button>
+      <button type="button" class="btn" id="btn-copy">複製報告 <kbd>Ctrl+C</kbd></button>
+      <button type="button" class="btn primary" id="btn-send" title="複製並貼到 chk060 報告視窗；也可以按滑鼠側鍵（上一頁）">送到報告視窗 <kbd>Ctrl+V</kbd></button>
+    </div>
+  </section>
+</main>
+
+<div id="toast" role="status"></div>
+
+<!-- 設定與模板：要新增或調整模板，請改 config.js，不用改這個檔案 -->
+<script src="config.js"></script>
+<!--TEMPLATE-LOADER-->
+<script>
+  (window.CONFIG && CONFIG.templates || []).forEach(function (f) {
+    document.write('<script src="templates/' + f + '"><\/script>');
+  });
+</script>
+<!--/TEMPLATE-LOADER-->
+
+<script src="app/pacs.js"></script>
+<script src="app/app.js"></script>
+</body>
+</html>
