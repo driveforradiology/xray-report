@@ -195,3 +195,10 @@ kbd {
 /* 多行句子（模板中縮排的附加行） */
 .sentence-body .block { white-space: pre; font-family: Consolas, "Courier New", monospace; font-size: 13px; color: var(--muted); }
 .item-text { white-space: pre-wrap; }
+
+/* v1.3：在預覽框改過的句子 */
+#report-list .item.edited { border-color: var(--warn); }
+#report-list .item.edited .item-text::before { content: "✎ "; color: var(--warn); }
+.sentence.overridden .sentence-body { opacity: .45; }
+.sentence.overridden .slot, .sentence.overridden .slot-text, .sentence.overridden .chip { pointer-events: none; }
+.sentence.overridden .sentence-body::before { content: "✎ 已在預覽框修改 "; color: var(--warn); font-size: 12px; }

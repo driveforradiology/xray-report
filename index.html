@@ -19,7 +19,7 @@
 <header class="topbar">
   <h1>X光報告輔助</h1>
   <nav id="template-tabs" aria-label="部位"></nav>
-  <span class="version">v1.2</span>
+  <span class="version">v1.3</span>
 </header>
 
 <div id="banner" hidden></div>
@@ -51,8 +51,8 @@
     </div>
     <textarea id="output-preview" spellcheck="false" wrap="off" autocomplete="off"></textarea>
     <div id="edit-note" hidden>
-      <span>已手動修改：左側的勾選和選項不會再更新這裡。</span>
-      <button type="button" class="btn" id="btn-regen">放棄修改，重新產生</button>
+      <span>有 <b id="edit-count">0</b> 句在預覽框改過（右側 ✎）：左側對這幾句的選項不生效，其他句子照常更新。</span>
+      <button type="button" class="btn" id="btn-regen">全部還原</button>
     </div>
     <div class="actions">
       <span class="status" id="status"></span>

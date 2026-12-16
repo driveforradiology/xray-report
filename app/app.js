@@ -1,5 +1,5 @@
 /* ============================================================
- * X光報告輔助程式 — 主程式 (app.js)  v1.2
+ * X光報告輔助程式 — 主程式 (app.js)  v1.3
  * 一般使用不需要改這個檔案：
  *   句子 → templates/ 裡的模板檔
  *   輸出格式、排序方式 → config.js
@@ -151,7 +151,7 @@
   // ============================================================
   // 3. 狀態
   // ============================================================
-  const state = { tplIndex: 0, values: {}, order: [], pacs: { status: 'idle' }, edited: false };
+  const state = { tplIndex: 0, values: {}, order: [], pacs: { status: 'idle' } };
 
   function getValues(key) {
     if (!state.values[key]) {
@@ -175,6 +175,8 @@
     state.order.forEach((it, i) => {
       if (!it.custom && sentences[it.key].idx < idx) pos = i + 1;
     });
+    // 緊接在前一句後面的自由輸入句跟著前一句走，新句子排在它們後面
+    if (pos > 0) while (pos < state.order.length && state.order[pos].custom) pos++;
     state.order.splice(pos, 0, { key: key });
   }
   function check(key) {
@@ -183,7 +185,7 @@
     insertKey(key);
   }
   function uncheck(key) { state.order = state.order.filter((it) => it.key !== key); }
-  function resetReport() { state.order = []; state.values = {}; state.edited = false; }
+  function resetReport() { state.order = []; state.values = {}; }
 
   // ============================================================
   // 4. 產生文字
@@ -209,6 +211,7 @@
 
   // 一個項目的完整一行（含 "- "）；html = true 時給畫面用（未填處標色）
   function itemLine(it, html) {
+    if (it.ovr !== undefined) return html ? esc(it.ovr) : it.ovr;   // 在預覽框修改過的句子：照你打的字
     if (it.custom) {
       let t = it.text;
       if (CFG.customPrefix && !/^-\s/.test(t)) t = CFG.customPrefix + t;
@@ -289,28 +292,37 @@
   function blankBefore(i, groups) {
     if (i === 0) return false;
     if (CFG.blankLineBetweenGroups && groups[i - 1] !== null && groups[i] !== groups[i - 1]) return true;
-    const a = state.order[i - 1];
     const b = state.order[i];
-    if (a.custom || b.custom) return false;
+    if (b.custom) return false;
+    let ia = -1;
+    for (let j = i - 1; j >= 0; j--) { const a = state.order[j]; if (!a.custom) { ia = sentences[a.key].idx; break; } }
+    if (ia < 0) return false;
     const breaks = (model[state.tplIndex] && model[state.tplIndex].breaks) || [];
-    const ia = sentences[a.key].idx;
     const ib = sentences[b.key].idx;
     return breaks.some((x) => ia < x && x <= ib);
   }
 
-  function outputLines() {
+  // 報告的「邏輯行」（還沒自動換行）：每行記下屬於第幾個項目（-1 = 空行）
+  function buildLogical() {
     const groups = itemGroups();
-    const lines = [];
+    const arr = [];
     state.order.forEach((it, i) => {
-      if (blankBefore(i, groups)) lines.push('');
-      itemLine(it, false).split('\n').forEach((part) => wrap(part).forEach((l) => lines.push(l)));
+      if (blankBefore(i, groups)) arr.push({ text: '', owner: -1 });
+      itemLine(it, false).split('\n').forEach((t) => arr.push({ text: t, owner: i }));
     });
+    return arr;
+  }
+  function wrapLines(L) {
+    const ind = editIndent();
+    return wrapSegs(L, Number(CFG.lineWidth) || 0, ind).map((s, k) => (k ? ind : '') + s.t);
+  }
+  function outputLines() {
+    const lines = [];
+    buildLogical().forEach((l) => { if (l.owner < 0) lines.push(''); else wrapLines(l.text).forEach((x) => lines.push(x)); });
     return lines;
   }
   function reportText() {
-    const nl = IS_WINDOWS ? '\r\n' : '\n';
-    if (state.edited) return $('#output-preview').value.replace(/\s+$/, '').split('\n').join(nl);
-    return outputLines().join(nl);
+    return outputLines().join(IS_WINDOWS ? '\r\n' : '\n');
   }
 
   // ============================================================
@@ -405,25 +417,94 @@
       ta.scrollTop = top;
     }
   }
-  function setEdited(on) {
-    state.edited = on;
-    $('#output-preview').classList.toggle('edited', on);
-    $('#edit-note').hidden = !on;
+  // 預覽框文字 → 邏輯行（續行接回上一行；模板附加行不接）
+  function logicalOf(raw) {
+    const ind = editIndent();
+    const out = [];
+    raw.split('\n').forEach((line, i) => {
+      const prev = out.length ? out[out.length - 1] : null;
+      const cont = i > 0 && ind && prev !== null && prev !== '' && line.indexOf(ind) === 0 &&
+                   !HARD_LINES.has(line.replace(/\s+$/, ''));
+      if (cont) out[out.length - 1] = prev + ' ' + line.slice(ind.length);
+      else out.push(line);
+    });
+    return out;
   }
+  const nonBlank = (s) => s.split('\n').filter((l) => l.trim() !== '').join('\n');
+  const autoLine = (it) => { const o = it.ovr; delete it.ovr; const t = itemLine(it, false); if (o !== undefined) it.ovr = o; return t; };
+
+  // 把預覽框裡的修改對應回各句：
+  //   只改到一句 → 那句記成「已修改」；整句刪掉 → 取消勾選；多打的新行 → 自由輸入句；
+  //   一次改到好幾句 → 合成一句自由輸入句、原本的句子取消勾選
+  function applyEditorChange() {
+    const ta = $('#output-preview');
+    const old = buildLogical();
+    const neu = logicalOf(ta.value);
+    let P = 0;
+    while (P < old.length && P < neu.length && old[P].text === neu[P]) P++;
+    let S = 0;
+    while (S < old.length - P && S < neu.length - P && old[old.length - 1 - S].text === neu[neu.length - 1 - S]) S++;
+    const O = old.slice(P, old.length - S);
+    const N = neu.slice(P, neu.length - S);
+    if (!O.length && !N.length) return false;
+
+    const owners = [...new Set(O.map((l) => l.owner).filter((o) => o >= 0))];
+    const newText = N.filter((t) => t.trim() !== '');
+    const ownerBefore = () => { for (let j = P - 1; j >= 0; j--) if (old[j].owner >= 0) return old[j].owner; return -1; };
+    const itemLines = (i) => old.filter((l) => l.owner === i);
+    const firstLineOf = (i) => old.findIndex((l) => l.owner === i);
+
+    if (!owners.length) {
+      // 只動到空行或在兩句之間插入新行 → 每一行變成一句自由輸入句
+      if (!newText.length) return false;
+      const at = ownerBefore() + 1;
+      state.order.splice(at, 0, ...newText.map((t) => ({ custom: true, text: t, ovr: t })));
+      return true;
+    }
+
+    if (owners.length === 1) {
+      const i = owners[0];
+      const it = state.order[i];
+      const start = firstLineOf(i);
+      const lines = itemLines(i).map((l) => l.text);
+      const pre = lines.slice(0, Math.max(0, P - start));
+      const post = lines.slice(Math.min(lines.length, old.length - S - start));
+      const txt = pre.concat(N).join('\n').replace(/^\n+|\n+$/g, '') + (post.length ? '\n' + post.join('\n') : '');
+      if (!txt.trim()) { state.order.splice(i, 1); return true; }   // 整句刪掉 → 取消勾選
+      if (it.custom) { it.text = txt; it.ovr = txt; return true; }
+      if (txt === autoLine(it)) delete it.ovr; else it.ovr = txt;
+      return true;
+    }
+
+    // 跨好幾句 → 合成一句自由輸入句
+    const first = Math.min(...owners);
+    const last = Math.max(...owners);
+    const fl = itemLines(first).map((l) => l.text);
+    const ll = itemLines(last).map((l) => l.text);
+    const pre = fl.slice(0, Math.max(0, P - firstLineOf(first)));
+    const post = ll.slice(Math.min(ll.length, old.length - S - firstLineOf(last)));
+    const merged = pre.concat(N).concat(post).filter((t) => t.trim() !== '').join('\n');
+    state.order.splice(first, last - first + 1);
+    if (merged.trim()) state.order.splice(first, 0, { custom: true, text: merged, ovr: merged });
+    return true;
+  }
+
   function bindEditor() {
     const ta = $('#output-preview');
     let composing = false;
+    const onEdit = () => {
+      reflowEditor();
+      if (applyEditorChange()) { syncLeftChecks(); renderPreview(true); }
+      else updateStatus();
+    };
     ta.addEventListener('compositionstart', () => { composing = true; });
-    ta.addEventListener('compositionend', () => { composing = false; reflowEditor(); updateStatus(); });
-    ta.addEventListener('input', (e) => {
-      if (!state.edited) setEdited(true);
-      if (!composing && !e.isComposing) reflowEditor();
-      updateStatus();
-    });
+    ta.addEventListener('compositionend', () => { composing = false; onEdit(); });
+    ta.addEventListener('input', (e) => { if (!composing && !e.isComposing) onEdit(); });
     $('#btn-regen').addEventListener('click', () => {
-      setEdited(false);
+      state.order.forEach((it) => { if (!it.custom) delete it.ovr; });
+      syncLeftChecks();
       renderPreview();
-      toast('已重新產生報告內容');
+      toast('已全部還原成自動產生的句子');
     });
   }
 
@@ -557,6 +638,8 @@
       const c = isChecked(row.getAttribute('data-key'));
       row.classList.toggle('checked', c);
       row.querySelector('input[type=checkbox]').checked = c;
+      const it = state.order.find((x) => x.key === row.getAttribute('data-key'));
+      row.classList.toggle('overridden', !!(it && it.ovr !== undefined));
     });
   }
 
@@ -579,7 +662,7 @@
     return e.clientY > r.top + r.height / 2;
   }
 
-  function renderPreview() {
+  function renderPreview(fromEditor) {
     const list = $('#report-list');
     list.innerHTML = '';
     const groups = itemGroups();
@@ -590,13 +673,15 @@
 
     state.order.forEach((it, i) => {
       const gap = blankBefore(i, groups);
-      const li = el('li', { class: 'item' + (it.custom ? ' custom' : '') + (gap ? ' gap' : ''), draggable: 'true' });
+      const edited = !it.custom && it.ovr !== undefined;
+      const li = el('li', { class: 'item' + (it.custom ? ' custom' : '') + (gap ? ' gap' : '') + (edited ? ' edited' : ''), draggable: 'true' });
       li.appendChild(el('span', { class: 'handle', title: '拖曳以調整順序' }, '⠿'));
       const txt = el('span', { class: 'item-text' });
       txt.innerHTML = itemLine(it, true);
       li.appendChild(txt);
 
       const btns = el('span', { class: 'item-btns' });
+      if (edited) btns.appendChild(iconBtn('↺', '還原成自動產生的句子', () => { delete it.ovr; refresh(); }));
       btns.appendChild(iconBtn('↑', '上移', () => move(i, i - 1), i === 0));
       btns.appendChild(iconBtn('↓', '下移', () => move(i, i + 1), i === state.order.length - 1));
       btns.appendChild(iconBtn('✕', '移除', () => { state.order.splice(i, 1); refresh(); }));
@@ -625,8 +710,18 @@
       list.appendChild(li);
     });
 
-    if (!state.edited) $('#output-preview').value = outputLines().join('\n');
-    setEdited(state.edited);
+    const ta = $('#output-preview');
+    const regen = outputLines().join('\n');
+    // 從預覽框打字時：只差空行就不重寫，避免游標亂跳（按 Enter 開新行時）
+    if (fromEditor ? nonBlank(regen) !== nonBlank(ta.value) : regen !== ta.value) {
+      const a = ta.selectionStart;
+      ta.value = regen;
+      if (fromEditor) ta.setSelectionRange(Math.min(a, regen.length), Math.min(a, regen.length));
+    }
+    const nEdited = state.order.filter((it) => !it.custom && it.ovr !== undefined).length;
+    $('#edit-note').hidden = !nEdited;
+    $('#edit-count').textContent = nEdited;
+    ta.classList.toggle('edited', nEdited > 0);
     updateStatus();
   }
 
@@ -645,7 +740,6 @@
   }
 
   function countMissing() {
-    if (state.edited) return ($('#output-preview').value.match(/___/g) || []).length;
     return state.order.reduce((n, it) => n + (itemLine(it, false).match(/___/g) || []).length, 0);
   }
 
@@ -653,7 +747,7 @@
     const st = $('#status');
     const n = state.order.length;
     const miss = countMissing();
-    st.textContent = (n || state.edited) ? ((state.edited ? '已手動修改' : '共 ' + n + ' 句') + (miss ? '，⚠ ' + miss + ' 處未填' : '')) : '';
+    st.textContent = n ? ('共 ' + n + ' 句' + (miss ? '，⚠ ' + miss + ' 處未填' : '')) : '';
     st.classList.toggle('warn', miss > 0);
   }
 
